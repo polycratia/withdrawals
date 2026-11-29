@@ -17,6 +17,7 @@ from withdrawals.models import (
     WithdrawalRequest,
     WithdrawalState,
 )
+from withdrawals.pipeline import Pipeline, Vault
 from withdrawals.recovery import (
     Action,
     BroadcastRejected,
@@ -70,6 +71,7 @@ __all__ = [
     "Ledger",
     "LedgerEntry",
     "NotApproved",
+    "Pipeline",
     "PolicyMismatch",
     "Rail",
     "Rails",
@@ -80,6 +82,7 @@ __all__ = [
     "StuckPolicy",
     "SubmissionInFlight",
     "Submissions",
+    "Vault",
     "WithdrawalError",
     "WithdrawalRequest",
     "WithdrawalState",

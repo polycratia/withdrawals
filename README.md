@@ -5,9 +5,10 @@ on-chain, stay idempotent when the callback arrives twice.
 
 ## Status
 
-Pre-alpha. The withdrawal request, its state machine, the approval gate, the
-routing decision, idempotent submission and the failure paths that return funds
-are in place; the senders are not implemented yet.
+Pre-alpha. The withdrawal request and its state machine, the approval gate,
+the routing decision, both sends, idempotent submission and the failure paths
+that return funds are in place, and `Pipeline` wires them together. What a
+deployment still has to bring is the durable storage behind them.
 
 ## Installation
 
@@ -31,8 +32,8 @@ A withdrawal passes through five steps, in this order:
 2. **Route.** `route(request, custody)` decides whether the destination is an
    address we custody — a ledger move — or one that needs a transaction, and
    `request.routed(decision)` keeps that rail on the request itself.
-3. **Hold.** Reserve the funds while the request is on its way, so a refusal
-   has something to give back.
+3. **Hold.** `holds.place(Hold.on(request))` reserves the funds while the
+   request is on its way, so a refusal has something to give back.
 4. **Submit.** `submissions.submit(key, request, send)` runs the send once per
    request key, however often the client retries. `broadcast` wraps the send so
    that a rail which refuses the transaction releases the hold in the same call.
@@ -40,22 +41,53 @@ A withdrawal passes through five steps, in this order:
    one settles when the chain confirms it, and `review` says what to do about a
    transaction that does not move.
 
-Written out, with the pieces the caller brings:
+Most callers wire those steps the same way. `Pipeline` is that wiring, written
+once:
 
 ```python
-from withdrawals import Hold, Submissions, broadcast, ensure_approved, route
+from decimal import Decimal
 
-submissions = Submissions()
+from withdrawals import (
+    ApprovalPolicy,
+    InMemoryCustody,
+    InMemoryHolds,
+    InMemoryLedger,
+    Pipeline,
+    Rails,
+)
 
-def withdraw(request, key, custody, holds, policy, rails):
+pipeline = Pipeline(
+    custody=InMemoryCustody({"0x5c69bee701ef814a2b6a3edd4b1652cb9cc5aa6f": "acct-77"}),
+    rails=Rails(ledger=InMemoryLedger(), chain=chain),
+    holds=InMemoryHolds(),
+    policy=ApprovalPolicy.four_eyes(above=Decimal("1000"), currency="USDC"),
+)
+
+outcome = pipeline.withdraw(approved, key="client-req-9f21")
+```
+
+The hold is placed inside the submission, not in front of it: a client that
+retries under the same key replays what the first call produced and reserves
+nothing a second time, so funds a refused broadcast gave back stay back. A
+pipeline keeps its own `Submissions` unless one is handed in;
+`pipeline.submissions` is that ledger.
+
+The steps stay usable one at a time, which is all `withdraw` does:
+
+```python
+from withdrawals import Hold, broadcast, ensure_approved, route
+
+def withdraw(request, key, custody, holds, policy, rails, submissions):
     ensure_approved(request, policy)
     decision = route(request, custody)
-    request = request.routed(decision)
-    holds.place(Hold.on(request))
-    send = rails[decision.rail]
-    return submissions.submit(
-        key, request, lambda pending: broadcast(pending, send, holds)
-    )
+    pending = request.routed(decision)
+    send = rails.sender(decision)
+
+    def attempt(reserved):
+        holds.place(Hold.on(reserved))
+        return broadcast(reserved, send, holds)
+
+    return submissions.submit(key, pending, attempt)
 ```
 
 Nothing in the package stores a request, holds a connection or owns a clock.
@@ -181,18 +213,20 @@ space, so the same address written two ways lands on the same account.
 | --- | --- | --- |
 | Storage | read a request, write the request a transition returns | every step |
 | Custody lookup | `account_for(destination)` returning an account or `None` | `route` |
-| Hold vault | `release(withdrawal_id) -> bool` | `broadcast`, `cancel`, `return_funds` |
+| Hold vault | `place(hold)` and `release(withdrawal_id) -> bool` | `Pipeline`, `broadcast`, `cancel`, `return_funds` |
+| Ledger | `credit(account, amount, currency, withdrawal_id=...) -> str` | `send_internal` |
+| Chain | `send(destination, amount, currency, withdrawal_id=...) -> str` | `send_external` |
 | The send | a callable taking a request and returning the request it produced | `broadcast`, `Submissions.submit` |
 | Request key | a string the client chooses and repeats on retries | `Submissions` |
 | Approval policy | `ApprovalPolicy`, in the currency of the withdrawals it measures | `approve`, `ensure_approved` |
 | Stuck policy | `StuckPolicy` | `review` |
 | `sent_at` | timezone-aware `datetime` of the broadcast | `review` |
 
-`InMemoryCustody`, `InMemoryHolds` and `Submissions` are the in-process
-implementations that come with the package: enough for tests and a single
-worker, not a substitute for the durable ones a deployment owns. Amounts are
-`Decimal` — a `float` is refused rather than rounded — and every moment handed
-in has to carry a timezone.
+`InMemoryCustody`, `InMemoryHolds`, `InMemoryLedger` and `Submissions` are the
+in-process implementations that come with the package: enough for tests and a
+single worker, not a substitute for the durable ones a deployment owns. Amounts
+are `Decimal` — a `float` is refused rather than rounded — and every moment
+handed in has to carry a timezone.
 
 ## Approval
 
@@ -260,6 +294,31 @@ Before handing a request to a rail, `ensure_approved(request, policy)` measures
 it against the policy again and raises `NotApproved` when the signatures behind
 it no longer suffice: thresholds change, and a request approved yesterday under
 a looser rule should not slip out today.
+
+## The two sends
+
+Routing decides the rail; these are the two sends that travel it. `Rails` holds
+the ledger and the chain and hands back the one a decision asks for, so the
+caller never picks between them itself.
+
+```python
+from withdrawals import InMemoryLedger, Rails
+
+rails = Rails(ledger=InMemoryLedger(), chain=chain)
+booked = rails.sender(decision)(approved)
+```
+
+`send_internal` credits the account the decision names and confirms in the same
+call: the entry is booked the moment the ledger takes it, so there is nothing
+to wait for. `send_external` hands the transfer to the chain, keeps the
+transaction it gives back and leaves the request `sent` until the
+confirmations arrive. Each send keeps its own rail on the request, so neither
+can move money the other way, and a ledger that refuses a credit says so with
+`BroadcastRejected` like any other rail.
+
+`InMemoryLedger` books one entry per withdrawal: asking for the same credit
+again gives back the reference the first one got, and asking for a different
+credit under the same withdrawal raises `IdempotencyConflict`.
 
 ## Idempotent submission
 
@@ -330,7 +389,7 @@ assert holds.held(request.id) is None
 Any other exception means nobody knows whether the transaction made it, so the
 hold stays and the error travels on: releasing funds that may still be moving
 is worse than holding them one reconciliation longer. Bring your own vault by
-implementing `release(withdrawal_id) -> bool`.
+implementing `place(hold)` and `release(withdrawal_id) -> bool`.
 
 A transaction that does not confirm is not forgotten either. `review` measures
 how long it has been waiting against a policy and hands back the decision, with
