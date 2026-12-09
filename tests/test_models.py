@@ -2,7 +2,12 @@ from decimal import Decimal
 
 import pytest
 
-from withdrawals import InvalidTransition, WithdrawalRequest, WithdrawalState
+from withdrawals import (
+    InvalidTransition,
+    PayloadConflict,
+    WithdrawalRequest,
+    WithdrawalState,
+)
 
 
 def make(**changes) -> WithdrawalRequest:
@@ -77,8 +82,44 @@ def test_repeated_callbacks_are_free():
 def test_a_second_reference_for_the_same_send_is_a_conflict():
     sent = make().approve().start_sending().mark_sent("0xdeadbeef")
 
+    with pytest.raises(PayloadConflict):
+        sent.mark_sent("0xfeedface")
+
+
+def test_a_payload_conflict_is_an_invalid_transition():
+    sent = make().approve().start_sending().mark_sent("0xdeadbeef")
+
+    assert issubclass(PayloadConflict, InvalidTransition)
     with pytest.raises(InvalidTransition):
         sent.mark_sent("0xfeedface")
+
+
+@pytest.mark.parametrize(
+    ("first", "again"),
+    [
+        pytest.param("limit exceeded", "sanctions hit", id="another-reason"),
+        pytest.param("limit exceeded", "limit exceeded ", id="a-reason-respaced"),
+    ],
+)
+def test_a_rejection_replayed_with_another_reason_is_a_conflict(first, again):
+    rejected = make().reject(first)
+
+    with pytest.raises(PayloadConflict):
+        rejected.reject(again)
+
+
+def test_a_failure_replayed_with_another_reason_is_a_conflict():
+    failed = make().approve().start_sending().fail("rpc timeout")
+
+    with pytest.raises(PayloadConflict):
+        failed.fail("insufficient gas")
+
+
+def test_a_step_the_chart_forbids_is_not_a_payload_conflict():
+    with pytest.raises(InvalidTransition) as error:
+        make().confirm()
+
+    assert not isinstance(error.value, PayloadConflict)
 
 
 def test_rejection_is_possible_until_sending_starts():

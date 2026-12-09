@@ -12,6 +12,7 @@ from withdrawals.approval import (
 from withdrawals.models import (
     Approval,
     InvalidTransition,
+    PayloadConflict,
     Rail,
     WithdrawalError,
     WithdrawalRequest,
@@ -71,6 +72,7 @@ __all__ = [
     "Ledger",
     "LedgerEntry",
     "NotApproved",
+    "PayloadConflict",
     "Pipeline",
     "PolicyMismatch",
     "Rail",

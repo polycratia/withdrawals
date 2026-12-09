@@ -154,7 +154,18 @@ assert sent.mark_sent("0xdeadbeef") is sent
 ```
 
 A replay carrying different data is a conflict, not a silent overwrite, and
-raises `InvalidTransition` — as does any step the state machine does not allow.
+raises `PayloadConflict`. Any step the state machine does not allow raises
+`InvalidTransition`; `PayloadConflict` is one of those, so catching
+`InvalidTransition` still catches both:
+
+```python
+from withdrawals import PayloadConflict
+
+try:
+    sent.mark_sent("0xfeedface")
+except PayloadConflict:
+    pass
+```
 
 ## The internal/external decision
 

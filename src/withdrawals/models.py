@@ -4,7 +4,8 @@ A request travels requested -> approved -> sending -> sent -> confirmed, and
 leaves the pipeline through rejected or failed. States are plain data: every
 transition returns a new request and the caller decides where to store it.
 Replaying a transition that already happened returns the same value, so a
-callback delivered twice changes nothing.
+callback delivered twice changes nothing, while one that carries other data
+raises `PayloadConflict`.
 
 Approvals travel with the request: each one names who gave it, when they gave
 it and which policy rule was in force at the time. The rail travels with it as
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Approval",
     "InvalidTransition",
+    "PayloadConflict",
     "Rail",
     "WithdrawalError",
     "WithdrawalRequest",
@@ -42,6 +44,10 @@ class WithdrawalError(Exception):
 
 class InvalidTransition(WithdrawalError):
     """A transition the state machine does not allow was attempted."""
+
+
+class PayloadConflict(InvalidTransition):
+    """A transition was replayed carrying data other than the first one."""
 
 
 class Rail(str, Enum):
@@ -272,7 +278,7 @@ class WithdrawalRequest:
     def _replay(self, **expected: Any) -> WithdrawalRequest:
         for name, value in expected.items():
             if getattr(self, name) != value:
-                raise InvalidTransition(
+                raise PayloadConflict(
                     f"withdrawal {self.id} is already {self.state} "
                     f"with a different {name}"
                 )
