@@ -5,7 +5,8 @@ leaves the pipeline through rejected or failed. States are plain data: every
 transition returns a new request and the caller decides where to store it.
 Replaying a transition that already happened returns the same value, so a
 callback delivered twice changes nothing, while one that carries other data
-raises `PayloadConflict`.
+raises `PayloadConflict`, naming both the payload the request carries and the
+one that arrived.
 
 Approvals travel with the request: each one names who gave it, when they gave
 it and which policy rule was in force at the time. The rail travels with it as
@@ -277,10 +278,11 @@ class WithdrawalRequest:
 
     def _replay(self, **expected: Any) -> WithdrawalRequest:
         for name, value in expected.items():
-            if getattr(self, name) != value:
+            carried = getattr(self, name)
+            if carried != value:
                 raise PayloadConflict(
-                    f"withdrawal {self.id} is already {self.state} "
-                    f"with a different {name}"
+                    f"withdrawal {self.id} is already {self.state} with "
+                    f"{name} {carried!r}, not {value!r}"
                 )
         return self
 

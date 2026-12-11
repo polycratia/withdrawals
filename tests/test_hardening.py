@@ -16,6 +16,7 @@ from withdrawals import (
     IdempotencyConflict,
     InMemoryHolds,
     InvalidTransition,
+    PayloadConflict,
     Rail,
     Recovery,
     StuckPolicy,
@@ -70,8 +71,24 @@ def test_a_replay_carrying_another_reason_is_a_conflict(transition):
     left = getattr(make().approve(), transition)("limit exceeded")
 
     assert getattr(left, transition)("limit exceeded") is left
-    with pytest.raises(InvalidTransition):
+    with pytest.raises(PayloadConflict):
         getattr(left, transition)("something else entirely")
+
+
+def test_a_replay_carrying_another_reference_is_a_conflict():
+    already = sent()
+
+    assert already.mark_sent("0xdeadbeef") is already
+    with pytest.raises(PayloadConflict):
+        already.mark_sent("0xfeedface")
+
+
+def test_a_conflict_names_the_payload_it_carries_and_the_one_that_arrived():
+    with pytest.raises(PayloadConflict) as error:
+        sent().mark_sent("0xfeedface")
+
+    assert "0xdeadbeef" in str(error.value)
+    assert "0xfeedface" in str(error.value)
 
 
 @pytest.mark.parametrize(
