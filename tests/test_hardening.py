@@ -135,6 +135,16 @@ def test_the_attempts_behind_a_send_stay_in_order():
     assert twice.replaced == ("0xdeadbeef", "tx-2")
 
 
+def test_a_bump_back_to_a_replaced_transaction_is_a_conflict():
+    bumped = sent().bump("tx-2")
+
+    with pytest.raises(PayloadConflict) as error:
+        bumped.bump("0xdeadbeef")
+
+    assert "0xdeadbeef" in str(error.value)
+    assert "tx-2" in str(error.value)
+
+
 def test_a_state_or_rail_written_out_is_the_value_itself():
     assert make(state="sent", reference="0xdeadbeef").state is WithdrawalState.SENT
     assert make(rail="internal").rail is Rail.INTERNAL

@@ -428,9 +428,10 @@ returns the hold. Both are free to repeat: bumping to the reference a request
 already carries returns the same request, and cancelling a cancelled one
 releases nothing a second time. A transaction that has been bumped as often as
 the policy allows is cancelled instead of bumped again, and an old reference
-that comes back after being replaced raises `InvalidTransition`. None of the
-three touches a request that travels `INTERNAL`: a ledger move has nothing to
-replace, and a refused cancel leaves its hold where it was.
+that comes back after being replaced raises `PayloadConflict`: it is a bump
+carrying data the request has already left behind. None of the three touches a
+request that travels `INTERNAL`: a ledger move has nothing to replace, and a
+refused cancel leaves its hold where it was.
 
 ## Tests
 

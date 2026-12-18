@@ -14,7 +14,9 @@ well, once `routed` has kept the routing decision, so every later step knows
 whether the money moves on our own books or on a chain, and a ledger move can
 refuse what only a transaction can do. A transaction that has to be replaced
 travels with it too: the reference that got stuck moves to `replaced`, so a
-bumped or cancelled send keeps the attempts behind it.
+bumped or cancelled send keeps the attempts behind it, and a reference already
+left behind that comes back raises `PayloadConflict` instead of reviving the
+attempt it belonged to.
 """
 
 from __future__ import annotations
@@ -251,8 +253,9 @@ class WithdrawalRequest:
         if reference == self.reference:
             return self
         if reference in self.replaced:
-            raise InvalidTransition(
-                f"withdrawal {self.id} already replaced transaction {reference}"
+            raise PayloadConflict(
+                f"withdrawal {self.id} already replaced transaction "
+                f"{reference!r} and now carries {self.reference!r}"
             )
         return replace(
             self, reference=reference, replaced=self.replaced + (self.reference,)
