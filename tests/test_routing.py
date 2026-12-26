@@ -10,6 +10,7 @@ from withdrawals import (
     InMemoryCustody,
     InMemoryHolds,
     InvalidTransition,
+    PayloadConflict,
     Rail,
     Route,
     StuckPolicy,
@@ -145,8 +146,12 @@ def test_routing_the_same_way_twice_changes_nothing(custody):
 def test_routing_a_request_the_other_way_is_a_conflict(custody):
     request = routed(custody)
 
-    with pytest.raises(InvalidTransition):
+    with pytest.raises(PayloadConflict) as error:
         request.routed(route(request, InMemoryCustody({})))
+
+    assert "internal" in str(error.value)
+    assert "external" in str(error.value)
+    assert request.rail is Rail.INTERNAL
 
 
 def test_a_bare_rail_is_kept_as_well():

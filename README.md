@@ -211,8 +211,8 @@ assert booked.confirm().state is WithdrawalState.CONFIRMED
 That is what makes the "cannot happen" above a rule rather than a remark: a
 request routed `INTERNAL` has no transaction to replace, so `review`, `bump`
 and `cancel` raise `InvalidTransition` on it. Routing a request that already
-travels one rail the other way raises `InvalidTransition` too, instead of
-quietly rewriting it; routing it the same way again changes nothing.
+travels one rail the other way raises `PayloadConflict`, naming both rails,
+instead of quietly rewriting it; routing it the same way again changes nothing.
 
 Supply your own custody lookup by implementing
 `account_for(destination) -> str | None`. Lookups ignore case and surrounding

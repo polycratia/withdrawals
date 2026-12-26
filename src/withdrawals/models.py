@@ -208,8 +208,8 @@ class WithdrawalRequest:
         if self.rail is rail:
             return self
         if self.rail is not None:
-            raise InvalidTransition(
-                f"withdrawal {self.id} already travels {self.rail}"
+            raise PayloadConflict(
+                f"withdrawal {self.id} already travels {self.rail}, not {rail}"
             )
         return replace(self, rail=rail)
 
